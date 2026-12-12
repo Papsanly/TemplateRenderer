@@ -2,7 +2,7 @@ import glob
 from dataclasses import dataclass
 from typing import Callable
 
-from jinja2 import Environment, meta, FileSystemLoader, TemplateRuntimeError
+from jinja2 import Environment, meta, FileSystemLoader, TemplateRuntimeError, select_autoescape
 
 from .config import TEMPLATE_PATH
 from . import filters
@@ -35,7 +35,9 @@ class TemplateVar:
 
 
 TEMPLATES = glob.glob(TEMPLATE_PATH + '/*.html')
-env = Environment(loader=FileSystemLoader(TEMPLATE_PATH))
+# Values come from the query string of a public endpoint and, for the gift message, straight from a
+# customer, and the page is opened by Chrome from disk: unescaped they could carry markup or script.
+env = Environment(loader=FileSystemLoader(TEMPLATE_PATH), autoescape=select_autoescape(['html']))
 
 
 def get_context_keys(template_name: str) -> list[TemplateVar]:

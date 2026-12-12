@@ -8,6 +8,10 @@ RUN apt-get update && apt-get install -y wget && \
     dpkg -i /tmp/chrome.deb || apt-get install -f -y && \
     rm /tmp/chrome.deb
 
+# Gift messages are full of hearts and Christmas trees; without an emoji font Chrome prints boxes
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-noto-color-emoji && \
+    rm -rf /var/lib/apt/lists/* && fc-cache -f
+
 COPY requirements.txt .
 
 RUN pip install --root-user-action=ignore --upgrade pip

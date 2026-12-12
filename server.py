@@ -1,6 +1,7 @@
 import base64
 import os
 import tempfile
+import unicodedata
 from contextlib import contextmanager
 from datetime import datetime
 from urllib.parse import quote
@@ -15,6 +16,9 @@ from renderer.template import render_template
 app = FastAPI()
 
 ACTIVATION_URL = "https://wefly.aero/activate"
+
+# The most the A4 page has room for: three lines under the boarding pass at the smaller size.
+MESSAGE_MAX_LENGTH = 180
 
 
 def is_formula1(simulator: str | None) -> bool:
@@ -130,8 +134,25 @@ def map_duration_to_seat_class(duration: int) -> str:
     return "Economy Class"
 
 
+def clean_message(message: str | None) -> str:
+    """The buyer's personal message as it is printed: one paragraph, capped in length.
+
+    Line breaks and repeated spaces collapse to single spaces and control characters go, so the
+    text cannot push the layout off the page. Markup is escaped by the template engine.
+    """
+    if not message:
+        return ""
+    printable = "".join(" " if unicodedata.category(ch) == "Cc" else ch for ch in message)
+    return " ".join(printable.split())[:MESSAGE_MAX_LENGTH].rstrip()
+
+
 def get_template_params(
-    simulator: str, duration: str, code: str, expiration: str, is_birthday: bool
+    simulator: str,
+    duration: str,
+    code: str,
+    expiration: str,
+    is_birthday: bool,
+    message: str | None = None,
 ):
     duration_int = int(duration)
     gate = map_simulator_to_gate(simulator)
@@ -156,6 +177,7 @@ def get_template_params(
         "expiration": expiration_formatted,
         "qr_code": qr_code_data,
         "is_birthday": is_birthday,
+        "message": clean_message(message),
     }
 
 
@@ -171,9 +193,10 @@ async def generate_certificate(
     code: str,
     expiration: str = None,
     is_birthday: bool = False,
+    message: str = None,
 ):
     """Generate front certificate only (original size)"""
-    params = get_template_params(simulator, duration, code, expiration, is_birthday)
+    params = get_template_params(simulator, duration, code, expiration, is_birthday, message)
     template = get_template_name(a4=False)
     html = render_template(template, params)
 
@@ -192,9 +215,13 @@ async def generate_certificate_a4(
     code: str,
     expiration: str = None,
     is_birthday: bool = False,
+    message: str = None,
 ):
-    """Generate 2-page A4 PDF (front + back) for printing"""
-    params = get_template_params(simulator, duration, code, expiration, is_birthday)
+    """Generate 2-page A4 PDF (front + back) for printing.
+
+    `message` is the buyer's optional personal note, printed under the boarding pass.
+    """
+    params = get_template_params(simulator, duration, code, expiration, is_birthday, message)
     template = get_template_name(a4=True)
     html_front = render_template(template, params)
 
@@ -215,9 +242,10 @@ async def generate_certificate_a4_single(
     code: str,
     expiration: str = None,
     is_birthday: bool = False,
+    message: str = None,
 ):
     """Generate single-page A4 PDF (for physical gift cards, no back cover)"""
-    params = get_template_params(simulator, duration, code, expiration, is_birthday)
+    params = get_template_params(simulator, duration, code, expiration, is_birthday, message)
 
     # Generate front A4 only (no back page)
     template = get_template_name(a4=True)
@@ -238,9 +266,10 @@ async def generate_certificate_png(
     code: str,
     expiration: str = None,
     is_birthday: bool = False,
+    message: str = None,
 ):
     """Generate front certificate as PNG (1500x600, for physical gift cards)"""
-    params = get_template_params(simulator, duration, code, expiration, is_birthday)
+    params = get_template_params(simulator, duration, code, expiration, is_birthday, message)
 
     # Use original 1500x600 template for PNG
     template = get_template_name(a4=False)

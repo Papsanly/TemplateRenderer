@@ -6,7 +6,8 @@
   {#
     Front page of the A4 gift card: photo hero with the boarding pass overlapping the fold.
     One template serves every simulator — the copy, photo and pass artwork switch on `gate`.
-    Context: code, qr_code, gate, duration, seat_class, expiration, is_birthday (optional).
+    Context: code, qr_code, gate, duration, seat_class, expiration, is_birthday (optional),
+    message (optional: the buyer's personal note, printed under the pass).
   #}
   {% set sim = gate|string|lower %}
   {% set is_f1 = 'formula' in sim %}
@@ -72,6 +73,25 @@
     .info__head b { font-size: 14px; font-weight: 700; color: #0d1a3f; }
     .info__item p { margin: 0 0 0 18px; font-size: 12.5px; line-height: 1.5; color: rgba(13,26,63,.65); text-wrap: pretty; }
 
+    /* The buyer's personal message. Three lines at most: longer text steps down in size, and the
+       rules below close up so the page still ends at the footer. */
+    .note {
+      flex: none; margin: 18px 48px 0; padding: 13px 24px 15px 20px;
+      display: flex; align-items: flex-start; gap: 14px;
+      border-radius: 16px; background: #f2f7fe; border: 1px solid #d1e3f9;
+    }
+    .note__mark { flex: none; height: 30px; font-size: 56px; line-height: .92; font-weight: 700; color: #a3c7f0; }
+    .note__body { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+    .note__label { font-size: 10px; letter-spacing: .2em; font-weight: 700; color: #377ae4; }
+    .note__text {
+      margin: 0; font-size: 16px; line-height: 1.45; font-weight: 500; color: #0d1a3f;
+      text-wrap: pretty; overflow-wrap: anywhere;
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+    }
+    .note--long .note__text { font-size: 13.5px; }
+    .page--note .info { padding-top: 16px; gap: 10px 32px; }
+    .page--note .footer { margin-bottom: 32px; padding-top: 14px; }
+
     .footer {
       margin: 0 48px 40px; padding-top: 16px; border-top: 1px solid #d1e3f9;
       display: flex; justify-content: space-between; align-items: center;
@@ -83,7 +103,7 @@
   </style>
 </head>
 <body>
-<div class="page">
+<div class="page{% if message %} page--note{% endif %}">
 
   <div class="hero">
     {% if is_f1 %}
@@ -148,6 +168,16 @@
       <div class="pass__hint">Scan or go to<br><b>wefly.aero/activate</b><br>and pick your date</div>
     </div>
   </div>
+
+  {% if message %}
+  <div class="note{% if message|length > 110 %} note--long{% endif %}">
+    <div class="note__mark">&ldquo;</div>
+    <div class="note__body">
+      <div class="note__label">A MESSAGE FOR YOU</div>
+      <p class="note__text">{{ message }}</p>
+    </div>
+  </div>
+  {% endif %}
 
   <div class="info">
     <div class="info__item">
