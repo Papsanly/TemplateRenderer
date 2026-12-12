@@ -10,13 +10,16 @@ from unittest import mock
 import qrcode
 from fastapi.testclient import TestClient
 
+import renderer.convert
 import server
 from renderer.config import TEMPLATE_PATH
 from renderer.template import env, get_context_keys, render_template
 from scripts.switch_theme import TEMPLATE_FILES, comment_christmas_block, uncomment_christmas_block
 from server import (
+    MESSAGE_MAX_LENGTH,
     back_cover_a4_path,
     build_activation_url,
+    clean_message,
     generate_qr_code,
     get_template_name,
     get_template_params,
@@ -168,6 +171,53 @@ class GiftCardTemplateTests(unittest.TestCase):
                         self.assertTrue(os.path.isfile(os.path.join(TEMPLATE_PATH, ref)), ref)
 
 
+class GiftMessageTests(unittest.TestCase):
+    """The buyer can have a few words printed under the boarding pass of the A4 card."""
+
+    def render(self, message, simulator="boeing737"):
+        params = get_template_params(simulator, "50", "PDLEDC", "2027-09-22", False, message)
+        return body_of(render_template("wefly_certificate_a4.html", params))
+
+    def test_message_is_printed_under_its_label(self):
+        for simulator in ("boeing737", "formula1"):
+            with self.subTest(simulator=simulator):
+                html = self.render("Merry Christmas, Dad! Dream big.", simulator)
+                self.assertIn("A MESSAGE FOR YOU", html)
+                self.assertIn('<p class="note__text">Merry Christmas, Dad! Dream big.</p>', html)
+                self.assertIn('class="page page--note"', html)
+
+    def test_card_without_a_message_is_the_card_as_it_was(self):
+        for message in (None, "", "   \n "):
+            with self.subTest(message=message):
+                html = self.render(message)
+                self.assertNotIn("note", html)
+                self.assertIn('<div class="page">', html)
+
+    def test_message_becomes_one_paragraph_of_limited_length(self):
+        self.assertEqual(clean_message("  Happy\r\nbirthday,\t\tDad!\x00\x1b  "), "Happy birthday, Dad!")
+        self.assertEqual(clean_message("Feliz cumpleaños ❤️🎄"), "Feliz cumpleaños ❤️🎄")
+        self.assertEqual(len(clean_message("x" * 500)), MESSAGE_MAX_LENGTH)
+        self.assertEqual(clean_message("word " * 100), ("word " * 100)[:MESSAGE_MAX_LENGTH].rstrip())
+
+    def test_long_message_steps_down_in_size(self):
+        self.assertNotIn("note--long", self.render("x" * 110))
+        self.assertIn("note--long", self.render("x" * 111))
+
+    def test_nothing_a_buyer_types_is_read_as_markup(self):
+        # The renderer is reachable from the internet and Chrome opens the page from disk, so
+        # every value from the query string must print as text, the message included.
+        html = self.render('<img src=x onerror=alert(1)> & "quotes" {{ code }}')
+        self.assertIn("&lt;img src=x onerror=alert(1)&gt; &amp; &#34;quotes&#34; {{ code }}", html)
+        self.assertNotIn("<img src=x", html)
+        params = get_template_params("<script>alert(1)</script>", "50", "<b>X</b>", "<i>never</i>", False)
+        for template in FRONT_TEMPLATES:
+            with self.subTest(template=template):
+                html = body_of(render_template(template, params))
+                for markup in ("<script>alert(1)", "<b>X</b>", "<i>never</i>"):
+                    self.assertNotIn(markup, html)
+                self.assertIn("&lt;b&gt;X&lt;/b&gt;", html)
+
+
 class ChristmasThemeTests(unittest.TestCase):
     def test_switch_script_covers_the_templates_in_use(self):
         self.assertEqual(sorted(TEMPLATE_FILES), sorted(FRONT_TEMPLATES))
@@ -253,6 +303,25 @@ class OverlappingRequestTests(unittest.TestCase):
                     self.assertEqual(second[0].status_code, 200)
                     self.assertEqual(second[0].content.decode(), "SECOND" + back)
                     self.assertEqual(int(first.headers["content-length"]), len(first.content))
+
+    def test_the_buyers_message_travels_from_the_request_to_the_page(self):
+        pages = []
+        stand_in = renderer.convert.run_chrome
+
+        def chrome(command):
+            with open(re.search(r'"([^"]+)"$', command).group(1), encoding="utf-8") as f:
+                pages.append(f.read())
+            stand_in(command)
+
+        with mock.patch("renderer.convert.run_chrome", chrome):
+            client = TestClient(server.app)
+            for path in ("/a4", "/a4-single"):
+                with self.subTest(path=path):
+                    params = {"simulator": "Boeing 737 MAX", "duration": "50", "code": "FIRST",
+                              "message": "Happy  birthday,\nDad!"}
+                    self.assertEqual(client.get(path, params=params).status_code, 200)
+                    self.assertIn('<p class="note__text">Happy birthday, Dad!</p>', pages.pop())
+        self.assertEqual(self.files_on_disk(), self.files_before)
 
     def test_requests_one_after_another_all_succeed(self):
         for path, back in self.ENDPOINTS:

@@ -45,7 +45,9 @@ python main.py template_name.html --ctx
 # WeFly gift card server
 
 `server.py` renders the gift card wefly.aero attaches to gift emails. Every endpoint takes
-`code`, `simulator`, `duration`, and optionally `expiration` (ISO date) and `is_birthday`.
+`code`, `simulator`, `duration`, and optionally `expiration` (ISO date), `is_birthday` and
+`message` — the buyer's personal note, printed under the pass on the A4 card (one paragraph, cut
+at 180 characters).
 
 | Endpoint | Output | Templates |
 | --- | --- | --- |
